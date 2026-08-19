@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1976d2">
+<title>🏸 จัดคิวตีแบด</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f7;color:#17202a;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wrap{max-width:900px;margin:auto;padding:16px}
+h1{text-align:center;margin:4px 0 16px;font-size:30px}
+.card{background:#fff;border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 3px 14px rgba(0,0,0,.08)}
+.title{font-weight:800;font-size:20px;margin-bottom:12px}
+.controls{display:flex;gap:10px;justify-content:center;align-items:center}
+button,input{font:inherit;border-radius:12px}
+button{border:0;cursor:pointer;min-height:50px;padding:10px 16px;font-weight:700}
+button:active{transform:scale(.98)}
+.count{font-size:22px;font-weight:800;min-width:60px;text-align:center}
+.team-row{display:grid;grid-template-columns:55px 1fr;gap:10px;margin-bottom:10px}
+.num{display:flex;align-items:center;justify-content:center;background:#eef1f4;border-radius:12px;font-weight:800}
+input{width:100%;border:1px solid #ccd3da;padding:12px;min-height:50px}
+.team-buttons{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.team-btn{min-height:78px;font-size:20px;background:#1976d2;color:#fff}
+.queue{display:flex;flex-direction:column;gap:9px}
+.queue-item{display:grid;grid-template-columns:75px 1fr;min-height:60px;border-radius:14px;overflow:hidden;background:#f0f3f6}
+.queue-no{display:flex;align-items:center;justify-content:center;font-weight:900;background:#dce2e8}
+.queue-name{display:flex;align-items:center;padding:0 15px;font-size:21px;font-weight:800}
+.actions{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.reset{background:#d32f2f;color:#fff}.export{background:#2e7d32;color:#fff}.import{background:#6a1b9a;color:#fff}
+.hint{color:#65727e;font-size:14px;line-height:1.5;margin-top:10px}
+.status{font-size:14px;margin-top:10px;text-align:center;min-height:20px}
+@media(max-width:560px){.team-buttons{grid-template-columns:1fr 1fr}.actions{grid-template-columns:1fr}h1{font-size:27px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>🏸 จัดคิวตีแบด</h1>
+
+<section class="card">
+<div class="title">จำนวนทีม</div>
+<div class="controls">
+<button id="minus" aria-label="ลดจำนวนทีม">−</button>
+<div class="count" id="count">10</div>
+<button id="plus" aria-label="เพิ่มจำนวนทีม">＋</button>
+</div>
+<div class="hint">สูงสุด 10 ทีม และอย่างน้อย 1 ทีม</div>
+</section>
+
+<section class="card">
+<div class="title">ตั้งชื่อทีม</div>
+<div id="teamInputs"></div>
+</section>
+
+<section class="card">
+<div class="title">กดทีมเพื่อเข้าคิว</div>
+<div class="team-buttons" id="teamButtons"></div>
+<div class="hint">กดทีมเดิมอีกครั้ง ทีมจะถูกย้ายไปท้ายคิวทันที</div>
+</section>
+
+<section class="card">
+<div class="title">คิวปัจจุบัน</div>
+<div class="queue" id="queue"></div>
+</section>
+
+<section class="card">
+<div class="title">จัดการข้อมูล</div>
+<div class="actions">
+<button class="reset" id="reset">↺ Reset</button>
+<button class="export" id="export">⬇ Export JSON</button>
+<button class="import" id="importBtn">⬆ Import JSON</button>
+</div>
+<input type="file" id="fileInput" accept=".json,application/json" hidden>
+<div id="status" class="status"></div>
+<div class="hint">ชื่อทีมและคิวบันทึกอัตโนมัติในเครื่องนี้ด้วย LocalStorage</div>
+</section>
+</div>
+
+<script>
+"use strict";
+
+const STORAGE_KEY="badmintonQueue_v2";
+const MAX_TEAMS=10;
+const MAX_QUEUE=10;
+
+let state={
+  teamCount:10,
+  teams:Array.from({length:MAX_TEAMS},(_,i)=>"ทีม "+String.fromCharCode(65+i)),
+  queue:[]
+};
+
+const $=id=>document.getElementById(id);
+
+function showStatus(message,ok=true){
+  const el=$("status");
+  el.textContent=message;
+  el.style.color=ok?"#2e7d32":"#c62828";
+  setTimeout(()=>{if(el.textContent===message)el.textContent=""},3000);
+}
+
+function normalizeState(s){
+  if(!s || !Number.isInteger(s.teamCount) || s.teamCount<1 || s.teamCount>MAX_TEAMS)
+    throw new Error("จำนวนทีมต้องอยู่ระหว่าง 1–10");
+
+  if(!Array.isArray(s.teams) || s.teams.length< s.teamCount)
+    throw new Error("ข้อมูลชื่อทีมไม่ครบ");
+
+  if(!Array.isArray(s.queue) || s.queue.length>MAX_QUEUE)
+    throw new Error("ข้อมูลคิวไม่ถูกต้อง");
+
+  const teams=s.teams.slice(0,MAX_TEAMS).map(x=>String(x));
+  while(teams.length<MAX_TEAMS) teams.push("ทีม "+(teams.length+1));
+
+  const queue=s.queue.map(Number);
+  if(queue.some(i=>!Number.isInteger(i)||i<0||i>=s.teamCount))
+    throw new Error("พบ Team ID ในคิวไม่ถูกต้อง");
+
+  if(new Set(queue).size!==queue.length)
+    throw new Error("พบข้อมูลคิวซ้ำกัน");
+
+  return {teamCount:s.teamCount,teams,queue};
+}
+
+function save(){
+  try{localStorage.setItem(STORAGE_KEY,JSON.stringify(state));}
+  catch(e){showStatus("ไม่สามารถบันทึกข้อมูลในเครื่องได้",false);}
+}
+
+function load(){
+  try{
+    const raw=localStorage.getItem(STORAGE_KEY);
+    if(!raw)return;
+    state=normalizeState(JSON.parse(raw));
+  }catch(e){
+    localStorage.removeItem(STORAGE_KEY);
+  }
+}
+
+function teamName(i){
+  return (state.teams[i]||"").trim()||("ทีม "+(i+1));
+}
+
+function render(){
+  $("count").textContent=state.teamCount;
+
+  $("teamInputs").innerHTML="";
+  for(let i=0;i<state.teamCount;i++){
+    const row=document.createElement("div");
+    row.className="team-row";
+
+    const num=document.createElement("div");
+    num.className="num";
+    num.textContent=i+1;
+
+    const input=document.createElement("input");
+    input.value=state.teams[i]||"";
+    input.placeholder="ชื่อทีม "+(i+1);
+    input.setAttribute("aria-label","ชื่อทีม "+(i+1));
+    input.addEventListener("input",()=>{
+      state.teams[i]=input.value;
+      save();
+      renderButtonsAndQueue();
+    });
+
+    row.append(num,input);
+    $("teamInputs").appendChild(row);
+  }
+  renderButtonsAndQueue();
+}
+
+function renderButtonsAndQueue(){
+  $("teamButtons").innerHTML="";
+  for(let i=0;i<state.teamCount;i++){
+    const b=document.createElement("button");
+    b.className="team-btn";
+    b.textContent=teamName(i);
+    b.addEventListener("click",()=>addToQueue(i));
+    $("teamButtons").appendChild(b);
+  }
+
+  $("queue").innerHTML="";
+  for(let i=0;i<MAX_QUEUE;i++){
+    const item=document.createElement("div");
+    item.className="queue-item";
+
+    const no=document.createElement("div");
+    no.className="queue-no";
+    no.textContent="ชื่อ "+(i+1);
+
+    const name=document.createElement("div");
+    name.className="queue-name";
+    name.textContent=state.queue[i]===undefined?"—":teamName(state.queue[i]);
+
+    item.append(no,name);
+    $("queue").appendChild(item);
+  }
+}
+
+function addToQueue(teamId){
+  state.queue=state.queue.filter(id=>id!==teamId);
+  state.queue.push(teamId);
+  if(state.queue.length>MAX_QUEUE) state.queue.shift();
+  save();
+  renderButtonsAndQueue();
+}
+
+$("minus").addEventListener("click",()=>{
+  if(state.teamCount<=1)return;
+  state.teamCount--;
+  state.queue=state.queue.filter(id=>id<state.teamCount);
+  save();render();
+});
+
+$("plus").addEventListener("click",()=>{
+  if(state.teamCount>=MAX_TEAMS)return;
+  state.teamCount++;
+  if(!state.teams[state.teamCount-1])
+    state.teams[state.teamCount-1]="ทีม "+state.teamCount;
+  save();render();
+});
+
+$("reset").addEventListener("click",()=>{
+  if(!confirm("ต้องการล้างคิวทั้งหมดใช่หรือไม่?"))return;
+  state.queue=[];
+  save();renderButtonsAndQueue();
+  showStatus("ล้างคิวแล้ว");
+});
+
+$("export").addEventListener("click",()=>{
+  const payload={
+    app:"badminton-queue",
+    version:2,
+    exportedAt:new Date().toISOString(),
+    teamCount:state.teamCount,
+    teams:state.teams.slice(0,MAX_TEAMS),
+    queue:state.queue.slice(0,MAX_QUEUE)
+  };
+  const blob=new Blob([JSON.stringify(payload,null,2)],{type:"application/json"});
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement("a");
+  a.href=url;
+  a.download="badminton-queue.json";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+  showStatus("Export JSON สำเร็จ");
+});
+
+$("importBtn").addEventListener("click",()=>$("fileInput").click());
+
+$("fileInput").addEventListener("change",async e=>{
+  const file=e.target.files[0];
+  if(!file)return;
+
+  try{
+    const text=await file.text();
+    if(!text.trim())throw new Error("ไฟล์ว่าง");
+
+    let data;
+    try{data=JSON.parse(text);}
+    catch(_){throw new Error("ไฟล์ JSON เสียหายหรือรูปแบบไม่ถูกต้อง");}
+
+    if(data.app!=="badminton-queue")
+      throw new Error("ไฟล์นี้ไม่ใช่ไฟล์จากเว็บจัดคิวตีแบด");
+
+    const imported=normalizeState(data);
+    state=imported;
+    save();
+    render();
+    showStatus("Import JSON สำเร็จ");
+    alert("นำเข้าข้อมูลสำเร็จ");
+  }catch(err){
+    alert("นำเข้าไม่สำเร็จ: "+err.message);
+    showStatus("Import ไม่สำเร็จ",false);
+  }finally{
+    e.target.value="";
+  }
+});
+
+load();
+render();
+</script>
+</body>
+</html>
